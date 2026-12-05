@@ -14,6 +14,7 @@ const PUBLIC_ROUTES = [
   "/auth/login",
   "/auth/register",
   "/auth/refresh-token",
+  "/auth/admin/refresh-token",
   "/auth/forgot-password",
   "/auth/reset-password",
 ];
@@ -28,19 +29,15 @@ const apiClient: AxiosInstance = axios.create({
   withCredentials: true, // Important for cookies (refreshToken)
 });
 
-// Request interceptor - Add auth token
+// Admin authentication uses only the admin HttpOnly cookies.
+// Never read tokens from localStorage or attach Authorization headers.
 apiClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("accessToken");
-
-    const isPublicRoute = PUBLIC_ROUTES.some((route) =>
-      config.url?.includes(route)
-    );
-
-    if (token && !isPublicRoute) {
-      config.headers.Authorization = `Bearer ${token}`;
+    config.withCredentials = true;
+    if (config.headers) {
+      delete config.headers.Authorization;
+      delete config.headers.authorization;
     }
-
     return config;
   },
   (error) => Promise.reject(error)
@@ -58,30 +55,16 @@ apiClient.interceptors.response.use(
     if (
       error.response?.status === 401 &&
       !originalRequest._retry &&
-      !originalRequest.url?.includes("/auth/login")
+      !originalRequest.url?.includes("/auth/login") || originalRequest.url?.includes("/auth/admin/refresh-token")
     ) {
       originalRequest._retry = true;
 
       try {
-        const refreshToken = localStorage.getItem("refreshToken");
-        if (!refreshToken) throw new Error("No refresh token");
-
-        const response = await axios.post(
-          `${API_BASE_URL}/auth/refresh-token`,
-          { refreshToken }
+        await axios.post(
+          `${API_BASE_URL}/auth/admin/refresh-token`,
+          {},
+          { withCredentials: true, timeout: 10000 },
         );
-
-        const { accessToken, refreshToken: newRefreshToken } =
-          response.data.data;
-
-        localStorage.setItem("accessToken", accessToken);
-        localStorage.setItem("refreshToken", newRefreshToken);
-
-        originalRequest.headers = {
-          ...originalRequest.headers,
-          Authorization: `Bearer ${accessToken}`,
-        };
-
         return apiClient(originalRequest);
       } catch (err) {
         clearAuthStorage();
