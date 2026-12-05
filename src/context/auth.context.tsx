@@ -13,11 +13,7 @@ interface AuthContextType {
   permissions: Permission[] | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (
-    user: User,
-    accessToken: string,
-    refreshToken: string
-  ) => Promise<void>;
+  login: (user: User) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (user: User) => Promise<void>;
   refreshPermissions: () => Promise<void>;
@@ -44,63 +40,54 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     }
   };
 
-  /**
-   * Init auth on app load
-   */
+  // Restore only an ADMIN or SUPER_ADMIN session from the admin-only HttpOnly cookie.
   useEffect(() => {
+    let active = true;
     const initAuth = async () => {
-      const accessToken = localStorage.getItem("accessToken");
-      const refreshToken = localStorage.getItem("refreshToken");
-      const storedUser = localStorage.getItem("user");
-
-      if (!accessToken || !refreshToken || !storedUser) {
-        setIsLoading(false);
-        return;
-      }
-
+      clearAuthStorage();
       try {
-        const response = await authApi.getProfile();
-        if (response.success && response.data) {
-          setUser(response.data);
-          localStorage.setItem("user", JSON.stringify(response.data));
-
-          if (response.data.role === "ADMIN") {
-            await fetchPermissions(response.data.id);
-          }
+        let response;
+        try {
+          response = await authApi.getProfile();
+        } catch {
+          await authApi.refreshToken();
+          response = await authApi.getProfile();
+        }
+        if (!active) return;
+        const profile = response.data;
+        if (response.success && profile && (profile.role === "ADMIN" || profile.role === "SUPER_ADMIN")) {
+          setUser(profile);
+          if (profile.role === "ADMIN") await fetchPermissions(profile.id);
         } else {
-          clearAuthStorage();
+          setUser(null);
+          setPermissions(null);
+          await authApi.logout().catch(() => undefined);
         }
       } catch {
-        clearAuthStorage();
+        if (active) {
+          setUser(null);
+          setPermissions(null);
+        }
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
-
     initAuth();
+    return () => { active = false; };
   }, []);
 
-  /**
-   * Login handler
-   */
-  const login = async (
-    user: User,
-    accessToken: string,
-    refreshToken: string
-  ) => {
-    setUser(user);
-    localStorage.setItem("accessToken", accessToken);
-    localStorage.setItem("refreshToken", refreshToken);
-    localStorage.setItem("user", JSON.stringify(user));
-
-    if (user.role === "ADMIN") {
-      await fetchPermissions(user.id);
+  // Login response contains the profile only. The API sets admin HttpOnly cookies.
+  const login = async (authenticatedUser: User) => {
+    if (authenticatedUser.role !== "ADMIN" && authenticatedUser.role !== "SUPER_ADMIN") {
+      await authApi.logout().catch(() => undefined);
+      throw new Error("Only administrator accounts can sign in here.");
     }
+    clearAuthStorage();
+    setUser(authenticatedUser);
+    setPermissions(null);
+    if (authenticatedUser.role === "ADMIN") await fetchPermissions(authenticatedUser.id);
   };
 
-  /**
-   * Logout handler
-   */
   const logout = async () => {
     try {
       await authApi.logout();
@@ -117,8 +104,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
    * Update user profile
    */
   const updateUser = async (updatedUser: User) => {
+    if (updatedUser.role !== "ADMIN" && updatedUser.role !== "SUPER_ADMIN") throw new Error("Invalid administrator role.");
     setUser(updatedUser);
-    localStorage.setItem("user", JSON.stringify(updatedUser));
 
     if (updatedUser.role === "ADMIN") {
       await fetchPermissions(updatedUser.id);
@@ -135,6 +122,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   };
 
   const clearAuthStorage = () => {
+    // Remove legacy plaintext tokens/user snapshots from previous admin builds.
     localStorage.removeItem("accessToken");
     localStorage.removeItem("refreshToken");
     localStorage.removeItem("user");

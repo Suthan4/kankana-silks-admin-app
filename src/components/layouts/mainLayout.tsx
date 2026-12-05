@@ -104,6 +104,13 @@ export const MainLayout: React.FC<{ children: React.ReactNode }> = ({
         module: "products",
       },
       {
+        name: "GST Settings",
+        path: "/admin/gst-settings",
+        icon: <Settings2 className="h-5 w-5" />,
+        roles: ["ADMIN", "SUPER_ADMIN"],
+        module: "products",
+      },
+      {
         name: "Bulk Upload",
         path: "/admin/products/bulk-upload",
         icon: <FileSpreadsheet className="h-5 w-5" />,

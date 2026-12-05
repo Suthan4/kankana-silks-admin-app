@@ -19,17 +19,17 @@ export const authApi = {
 
   // Get current user profile
   getProfile: async (): Promise<ApiResponse<User>> => {
-    return apiCall<User>("GET", "/auth/me");
+    return apiCall<User>("GET", "/auth/admin/me");
   },
 
   // Logout
   logout: async (): Promise<ApiResponse<void>> => {
-    return apiCall<void>("POST", "/auth/logout");
+    return apiCall<void>("POST", "/auth/admin/logout");
   },
 
   // Refresh token
   refreshToken: async (): Promise<ApiResponse<{ accessToken: string }>> => {
-    return apiCall<{ accessToken: string }>("POST", "/auth/refresh-token");
+    return apiCall<{ accessToken: string }>("POST", "/auth/admin/refresh-token");
   },
 };  
 

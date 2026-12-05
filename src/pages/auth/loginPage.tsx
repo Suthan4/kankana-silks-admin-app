@@ -23,14 +23,13 @@ export const LoginPage: React.FC = () => {
 
   const loginMutation = useMutation({
     mutationFn: authApi.login,
-    onSuccess: (response) => {
+    onSuccess: async (response) => {
       if (response.success && response.data) {
-        login(
-          response.data.user,
-          response.data.accessToken,
-          response.data.refreshToken
-        );
-        console.log("response", response);
+        const authenticatedUser = response.data.user;
+        if (authenticatedUser.role !== "ADMIN" && authenticatedUser.role !== "SUPER_ADMIN") {
+          throw new Error("Only administrator accounts can access this application.");
+        }
+        await login(authenticatedUser);
 
         // Redirect based on role
         if (response.data.user.role === "SUPER_ADMIN") {
