@@ -43,37 +43,43 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor - Handle token refresh
+// Refresh only failed authenticated admin requests. Auth endpoints never recurse.
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const originalRequest = error.config as AxiosRequestConfig & {
-      _retry?: boolean;
-    };
+    const originalRequest = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const url = originalRequest?.url ?? "";
+    const isAuthEndpoint = [
+      "/auth/login",
+      "/auth/register",
+      "/auth/refresh-token",
+      "/auth/admin/refresh-token",
+      "/auth/forgot-password",
+      "/auth/reset-password",
+    ].some((endpoint) => url.includes(endpoint));
 
-    // Prevent infinite loop
     if (
-      error.response?.status === 401 &&
-      !originalRequest._retry &&
-      !originalRequest.url?.includes("/auth/login") || originalRequest.url?.includes("/auth/admin/refresh-token")
+      error.response?.status !== 401 ||
+      !originalRequest ||
+      originalRequest._retry ||
+      isAuthEndpoint
     ) {
-      originalRequest._retry = true;
-
-      try {
-        await axios.post(
-          `${API_BASE_URL}/auth/admin/refresh-token`,
-          {},
-          { withCredentials: true, timeout: 10000 },
-        );
-        return apiClient(originalRequest);
-      } catch (err) {
-        clearAuthStorage();
-        return Promise.reject(err);
-      }
+      return Promise.reject(error);
     }
 
-    return Promise.reject(error);
-  }
+    originalRequest._retry = true;
+    try {
+      await axios.post(
+        `${API_BASE_URL}/auth/admin/refresh-token`,
+        {},
+        { withCredentials: true, timeout: 10000 },
+      );
+      return apiClient(originalRequest);
+    } catch (refreshError) {
+      clearAuthStorage();
+      return Promise.reject(refreshError);
+    }
+  },
 );
 
 // Helpers
