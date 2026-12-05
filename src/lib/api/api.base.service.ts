@@ -14,6 +14,7 @@ const PUBLIC_ROUTES = [
   "/auth/login",
   "/auth/register",
   "/auth/refresh-token",
+  "/auth/admin/refresh-token",
   "/auth/forgot-password",
   "/auth/reset-password",
 ];
@@ -28,69 +29,57 @@ const apiClient: AxiosInstance = axios.create({
   withCredentials: true, // Important for cookies (refreshToken)
 });
 
-// Request interceptor - Add auth token
+// Admin authentication uses only the admin HttpOnly cookies.
+// Never read tokens from localStorage or attach Authorization headers.
 apiClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("accessToken");
-
-    const isPublicRoute = PUBLIC_ROUTES.some((route) =>
-      config.url?.includes(route)
-    );
-
-    if (token && !isPublicRoute) {
-      config.headers.Authorization = `Bearer ${token}`;
+    config.withCredentials = true;
+    if (config.headers) {
+      delete config.headers.Authorization;
+      delete config.headers.authorization;
     }
-
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-// Response interceptor - Handle token refresh
+// Refresh only failed authenticated admin requests. Auth endpoints never recurse.
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const originalRequest = error.config as AxiosRequestConfig & {
-      _retry?: boolean;
-    };
+    const originalRequest = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const url = originalRequest?.url ?? "";
+    const isAuthEndpoint = [
+      "/auth/login",
+      "/auth/register",
+      "/auth/refresh-token",
+      "/auth/admin/refresh-token",
+      "/auth/forgot-password",
+      "/auth/reset-password",
+    ].some((endpoint) => url.includes(endpoint));
 
-    // Prevent infinite loop
     if (
-      error.response?.status === 401 &&
-      !originalRequest._retry &&
-      !originalRequest.url?.includes("/auth/login")
+      error.response?.status !== 401 ||
+      !originalRequest ||
+      originalRequest._retry ||
+      isAuthEndpoint
     ) {
-      originalRequest._retry = true;
-
-      try {
-        const refreshToken = localStorage.getItem("refreshToken");
-        if (!refreshToken) throw new Error("No refresh token");
-
-        const response = await axios.post(
-          `${API_BASE_URL}/auth/refresh-token`,
-          { refreshToken }
-        );
-
-        const { accessToken, refreshToken: newRefreshToken } =
-          response.data.data;
-
-        localStorage.setItem("accessToken", accessToken);
-        localStorage.setItem("refreshToken", newRefreshToken);
-
-        originalRequest.headers = {
-          ...originalRequest.headers,
-          Authorization: `Bearer ${accessToken}`,
-        };
-
-        return apiClient(originalRequest);
-      } catch (err) {
-        clearAuthStorage();
-        return Promise.reject(err);
-      }
+      return Promise.reject(error);
     }
 
-    return Promise.reject(error);
-  }
+    originalRequest._retry = true;
+    try {
+      await axios.post(
+        `${API_BASE_URL}/auth/admin/refresh-token`,
+        {},
+        { withCredentials: true, timeout: 10000 },
+      );
+      return apiClient(originalRequest);
+    } catch (refreshError) {
+      clearAuthStorage();
+      return Promise.reject(refreshError);
+    }
+  },
 );
 
 // Helpers
