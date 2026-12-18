@@ -31,8 +31,8 @@ export const authApi = {
   },
 
   // Refresh token
-  refreshToken: async (): Promise<ApiResponse<void>> => {
-    return apiCall<void>("POST", "/auth/admin/refresh-token");
+  refreshToken: async (): Promise<ApiResponse<{ accessToken: string }>> => {
+    return apiCall<{ accessToken: string }>("POST", "/auth/admin/refresh-token");
   },
 };  
 

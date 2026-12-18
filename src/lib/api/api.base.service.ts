@@ -28,73 +28,57 @@ const apiClient: AxiosInstance = axios.create({
   withCredentials: true,
 });
 
-// Admin authentication is cookie-only. Do not attach old localStorage
-// Bearer tokens: the API gives an Authorization header precedence over its
-// HTTP-only admin cookie, which would make an expired legacy token win.
+// Admin authentication uses only the admin HttpOnly cookies.
+// Never read tokens from localStorage or attach Authorization headers.
 apiClient.interceptors.request.use(
   (config) => {
-    if (config.headers?.Authorization) {
+    config.withCredentials = true;
+    if (config.headers) {
       delete config.headers.Authorization;
+      delete config.headers.authorization;
     }
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-let refreshPromise: Promise<void> | null = null;
-
-const clearAuthStorage = () => {
-  localStorage.removeItem("accessToken");
-  localStorage.removeItem("refreshToken");
-  localStorage.removeItem("user");
-};
-
-const refreshAdminSession = async (): Promise<void> => {
-  // The server reads refresh_token_admin from its HTTP-only cookie and
-  // rotates both cookies in the response. Tokens are intentionally not
-  // readable from JavaScript and are not returned in the JSON body.
-  await axios.post(
-    `${API_BASE_URL}/auth/admin/refresh-token`,
-    {},
-    { withCredentials: true, timeout: 30000 }
-  );
-};
-
+// Refresh only failed authenticated admin requests. Auth endpoints never recurse.
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const originalRequest = error.config as RetryableRequestConfig | undefined;
-    const requestUrl = originalRequest?.url ?? "";
+    const originalRequest = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const url = originalRequest?.url ?? "";
+    const isAuthEndpoint = [
+      "/auth/login",
+      "/auth/register",
+      "/auth/refresh-token",
+      "/auth/admin/refresh-token",
+      "/auth/forgot-password",
+      "/auth/reset-password",
+    ].some((endpoint) => url.includes(endpoint));
 
     if (
       error.response?.status !== 401 ||
       !originalRequest ||
       originalRequest._retry ||
-      PUBLIC_ROUTES.some((route) => requestUrl.includes(route))
+      isAuthEndpoint
     ) {
       return Promise.reject(error);
     }
 
     originalRequest._retry = true;
-
     try {
-      refreshPromise ??= refreshAdminSession().finally(() => {
-        refreshPromise = null;
-      });
-      await refreshPromise;
-
-      // Do not keep using a stale Authorization header. The newly rotated
-      // access_token_admin cookie will be sent automatically by the browser.
-      if (originalRequest.headers) {
-        delete originalRequest.headers.Authorization;
-      }
+      await axios.post(
+        `${API_BASE_URL}/auth/admin/refresh-token`,
+        {},
+        { withCredentials: true, timeout: 10000 },
+      );
       return apiClient(originalRequest);
     } catch (refreshError) {
       clearAuthStorage();
-      window.dispatchEvent(new CustomEvent("auth:session-expired"));
       return Promise.reject(refreshError);
     }
-  }
+  },
 );
 
 // API Response wrapper type

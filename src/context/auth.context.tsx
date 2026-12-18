@@ -50,70 +50,52 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     }
   };
 
-  // Restore the session from the API cookie, not from JavaScript-readable
-  // token values. The API client transparently rotates an expired session.
+  // Restore only an ADMIN or SUPER_ADMIN session from the admin-only HttpOnly cookie.
   useEffect(() => {
-    let mounted = true;
-
-    const handleSessionExpired = () => {
-      clearAuthStorage();
-      setUser(null);
-      setPermissions(null);
-      setIsLoading(false);
-    };
-
-    window.addEventListener("auth:session-expired", handleSessionExpired);
-
+    let active = true;
     const initAuth = async () => {
+      clearAuthStorage();
       try {
-        const response = await authApi.getProfile();
-        if (!mounted) return;
-
-        if (response.success && response.data) {
-          setUser(response.data);
-          localStorage.setItem("user", JSON.stringify(response.data));
-
-          if (response.data.role === "ADMIN") {
-            await fetchPermissions(response.data.id);
-          } else {
-            setPermissions(null);
-          }
+        let response;
+        try {
+          response = await authApi.getProfile();
+        } catch {
+          await authApi.refreshToken();
+          response = await authApi.getProfile();
+        }
+        if (!active) return;
+        const profile = response.data;
+        if (response.success && profile && (profile.role === "ADMIN" || profile.role === "SUPER_ADMIN")) {
+          setUser(profile);
+          if (profile.role === "ADMIN") await fetchPermissions(profile.id);
         } else {
-          clearAuthStorage();
           setUser(null);
           setPermissions(null);
+          await authApi.logout().catch(() => undefined);
         }
       } catch {
-        if (mounted) {
-          clearAuthStorage();
+        if (active) {
           setUser(null);
           setPermissions(null);
         }
       } finally {
-        if (mounted) setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
-
-    void initAuth();
-
-    return () => {
-      mounted = false;
-      window.removeEventListener("auth:session-expired", handleSessionExpired);
-    };
+    initAuth();
+    return () => { active = false; };
   }, []);
 
-  // The server sets the HTTP-only admin access and refresh cookies on login.
+  // Login response contains the profile only. The API sets admin HttpOnly cookies.
   const login = async (authenticatedUser: User) => {
+    if (authenticatedUser.role !== "ADMIN" && authenticatedUser.role !== "SUPER_ADMIN") {
+      await authApi.logout().catch(() => undefined);
+      throw new Error("Only administrator accounts can sign in here.");
+    }
     clearAuthStorage();
     setUser(authenticatedUser);
-    localStorage.setItem("user", JSON.stringify(authenticatedUser));
-    setIsLoading(false);
-
-    if (authenticatedUser.role === "ADMIN") {
-      await fetchPermissions(authenticatedUser.id);
-    } else {
-      setPermissions(null);
-    }
+    setPermissions(null);
+    if (authenticatedUser.role === "ADMIN") await fetchPermissions(authenticatedUser.id);
   };
 
   const logout = async () => {
@@ -129,8 +111,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   };
 
   const updateUser = async (updatedUser: User) => {
+    if (updatedUser.role !== "ADMIN" && updatedUser.role !== "SUPER_ADMIN") throw new Error("Invalid administrator role.");
     setUser(updatedUser);
-    localStorage.setItem("user", JSON.stringify(updatedUser));
 
     if (updatedUser.role === "ADMIN") {
       await fetchPermissions(updatedUser.id);
@@ -143,6 +125,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     if (user?.role === "ADMIN") {
       await fetchPermissions(user.id);
     }
+  };
+
+  const clearAuthStorage = () => {
+    // Remove legacy plaintext tokens/user snapshots from previous admin builds.
+    localStorage.removeItem("accessToken");
+    localStorage.removeItem("refreshToken");
+    localStorage.removeItem("user");
   };
 
   return (

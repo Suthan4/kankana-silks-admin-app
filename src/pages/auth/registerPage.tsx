@@ -25,9 +25,8 @@ export const RegisterPage: React.FC = () => {
     mutationFn: authApi.register,
     onSuccess: (response) => {
       if (response.success && response.data) {
-        // Public registration creates a customer session. Do not treat that
-        // cookie as an authenticated admin session in this application.
-        navigate("/login", { replace: true });
+        login(response.data.user);
+        navigate("/");
       }
     },
     onError: (error: any) => {
