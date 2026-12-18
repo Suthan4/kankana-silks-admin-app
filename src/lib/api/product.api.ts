@@ -545,9 +545,9 @@ export const productApi = {
   },
 
   getDriveProxyUrl: (fileId: string): string => {
-    const token = localStorage.getItem("accessToken");
-    const base = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
-    return `${base}/products/bulk/drive-proxy/${fileId}?token=${token}`;
+    const base = (import.meta.env.VITE_API_URL || "http://localhost:3000/api").replace(/\/+$/, "");
+    // Same-site admin HTTP-only cookies authenticate this browser image request.
+    return `${base}/products/bulk/drive-proxy/${encodeURIComponent(fileId)}`;
   },
 
   /**
@@ -555,9 +555,9 @@ export const productApi = {
    * Never use the full Drive proxy as the source for a thumbnail grid.
    */
   getDriveThumbnailUrl: (fileId: string): string => {
-    const token = localStorage.getItem("accessToken");
-    const base = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
-    return `${base}/products/bulk/drive-thumbnail/${encodeURIComponent(fileId)}?token=${encodeURIComponent(token || "")}`;
+    const base = (import.meta.env.VITE_API_URL || "http://localhost:3000/api").replace(/\/+$/, "");
+    // Do not put session credentials in URL query strings.
+    return `${base}/products/bulk/drive-thumbnail/${encodeURIComponent(fileId)}`;
   },
 
   // ==========================================
