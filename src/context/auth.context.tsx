@@ -13,11 +13,7 @@ interface AuthContextType {
   permissions: Permission[] | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (
-    user: User,
-    accessToken: string,
-    refreshToken: string
-  ) => Promise<void>;
+  login: (user: User) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (user: User) => Promise<void>;
   refreshPermissions: () => Promise<void>;
@@ -32,11 +28,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   const [permissions, setPermissions] = useState<Permission[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const clearAuthStorage = () => {
+    // Older builds stored tokens in localStorage. The current API uses
+    // HTTP-only cookies, so remove any stale legacy token values.
+    localStorage.removeItem("accessToken");
+    localStorage.removeItem("refreshToken");
+    localStorage.removeItem("user");
+  };
+
   const fetchPermissions = async (userId: string) => {
     try {
       const response = await adminUserApi.getUserPermissions(userId);
       if (response.success && response.data) {
         setPermissions(response.data);
+      } else {
+        setPermissions(null);
       }
     } catch (error) {
       console.error("Error fetching permissions:", error);
@@ -44,63 +50,72 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     }
   };
 
-  /**
-   * Init auth on app load
-   */
+  // Restore the session from the API cookie, not from JavaScript-readable
+  // token values. The API client transparently rotates an expired session.
   useEffect(() => {
+    let mounted = true;
+
+    const handleSessionExpired = () => {
+      clearAuthStorage();
+      setUser(null);
+      setPermissions(null);
+      setIsLoading(false);
+    };
+
+    window.addEventListener("auth:session-expired", handleSessionExpired);
+
     const initAuth = async () => {
-      const accessToken = localStorage.getItem("accessToken");
-      const refreshToken = localStorage.getItem("refreshToken");
-      const storedUser = localStorage.getItem("user");
-
-      if (!accessToken || !refreshToken || !storedUser) {
-        setIsLoading(false);
-        return;
-      }
-
       try {
         const response = await authApi.getProfile();
+        if (!mounted) return;
+
         if (response.success && response.data) {
           setUser(response.data);
           localStorage.setItem("user", JSON.stringify(response.data));
 
           if (response.data.role === "ADMIN") {
             await fetchPermissions(response.data.id);
+          } else {
+            setPermissions(null);
           }
         } else {
           clearAuthStorage();
+          setUser(null);
+          setPermissions(null);
         }
       } catch {
-        clearAuthStorage();
+        if (mounted) {
+          clearAuthStorage();
+          setUser(null);
+          setPermissions(null);
+        }
       } finally {
-        setIsLoading(false);
+        if (mounted) setIsLoading(false);
       }
     };
 
-    initAuth();
+    void initAuth();
+
+    return () => {
+      mounted = false;
+      window.removeEventListener("auth:session-expired", handleSessionExpired);
+    };
   }, []);
 
-  /**
-   * Login handler
-   */
-  const login = async (
-    user: User,
-    accessToken: string,
-    refreshToken: string
-  ) => {
-    setUser(user);
-    localStorage.setItem("accessToken", accessToken);
-    localStorage.setItem("refreshToken", refreshToken);
-    localStorage.setItem("user", JSON.stringify(user));
+  // The server sets the HTTP-only admin access and refresh cookies on login.
+  const login = async (authenticatedUser: User) => {
+    clearAuthStorage();
+    setUser(authenticatedUser);
+    localStorage.setItem("user", JSON.stringify(authenticatedUser));
+    setIsLoading(false);
 
-    if (user.role === "ADMIN") {
-      await fetchPermissions(user.id);
+    if (authenticatedUser.role === "ADMIN") {
+      await fetchPermissions(authenticatedUser.id);
+    } else {
+      setPermissions(null);
     }
   };
 
-  /**
-   * Logout handler
-   */
   const logout = async () => {
     try {
       await authApi.logout();
@@ -113,31 +128,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     }
   };
 
-  /**
-   * Update user profile
-   */
   const updateUser = async (updatedUser: User) => {
     setUser(updatedUser);
     localStorage.setItem("user", JSON.stringify(updatedUser));
 
     if (updatedUser.role === "ADMIN") {
       await fetchPermissions(updatedUser.id);
+    } else {
+      setPermissions(null);
     }
   };
 
-  /**
-   * Refresh permissions manually
-   */
   const refreshPermissions = async () => {
     if (user?.role === "ADMIN") {
       await fetchPermissions(user.id);
     }
-  };
-
-  const clearAuthStorage = () => {
-    localStorage.removeItem("accessToken");
-    localStorage.removeItem("refreshToken");
-    localStorage.removeItem("user");
   };
 
   return (
