@@ -28,21 +28,14 @@ const apiClient: AxiosInstance = axios.create({
   withCredentials: true,
 });
 
-// Attach a Bearer token only when one is explicitly present (legacy sessions).
-// Cookie-based admin sessions are authenticated by the backend middleware.
+// Admin authentication is cookie-only. Do not attach old localStorage
+// Bearer tokens: the API gives an Authorization header precedence over its
+// HTTP-only admin cookie, which would make an expired legacy token win.
 apiClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("accessToken");
-    const isPublicRoute = PUBLIC_ROUTES.some((route) =>
-      config.url?.includes(route)
-    );
-
-    if (token && !isPublicRoute) {
-      config.headers.Authorization = `Bearer ${token}`;
-    } else if (!token && config.headers?.Authorization) {
+    if (config.headers?.Authorization) {
       delete config.headers.Authorization;
     }
-
     return config;
   },
   (error) => Promise.reject(error)
