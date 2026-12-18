@@ -5,14 +5,12 @@ import { useMutation } from "@tanstack/react-query";
 
 import { Eye, EyeOff, UserPlus } from "lucide-react";
 import { Link, useNavigate } from "react-router";
-import { useAuth } from "@/context/auth.context";
 import { registerSchema, type RegisterFormData } from "@/lib/types/user/schema";
 import { authApi } from "@/lib/api/api.auth.service";
 
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
-  const { login } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
 
   const {
@@ -27,12 +25,9 @@ export const RegisterPage: React.FC = () => {
     mutationFn: authApi.register,
     onSuccess: (response) => {
       if (response.success && response.data) {
-        login(
-          response.data.user,
-          response.data.accessToken,
-          response.data.refreshToken
-        );
-        navigate("/");
+        // Public registration creates a customer session. Do not treat that
+        // cookie as an authenticated admin session in this application.
+        navigate("/login", { replace: true });
       }
     },
     onError: (error: any) => {
