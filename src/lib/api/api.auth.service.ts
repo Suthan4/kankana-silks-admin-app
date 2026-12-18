@@ -1,13 +1,16 @@
 import type { CreateAdminFormData, LoginFormData, RegisterFormData, SetPermissionsFormData } from "../types/user/schema";
-import type { LoginResponse, Permission, RegisterResponse, User } from "../types/user/user";
+import type { Permission, RegisterResponse, User } from "../types/user/user";
 import { apiCall, type ApiResponse, type UsersListResponse } from "./api.base.service";
 
 
 // Auth API
 export const authApi = {
   // Login
-  login: async (data: LoginFormData): Promise<any> => {
-    return apiCall("POST", "/auth/login", data);
+  login: async (
+    data: LoginFormData
+  ): Promise<ApiResponse<{ user: User }>> => {
+    // The API establishes the admin session with HTTP-only cookies.
+    return apiCall<{ user: User }>("POST", "/auth/login", data);
   },
 
   // Register
@@ -19,17 +22,17 @@ export const authApi = {
 
   // Get current user profile
   getProfile: async (): Promise<ApiResponse<User>> => {
-    return apiCall<User>("GET", "/auth/me");
+    return apiCall<User>("GET", "/auth/admin/me");
   },
 
   // Logout
   logout: async (): Promise<ApiResponse<void>> => {
-    return apiCall<void>("POST", "/auth/logout");
+    return apiCall<void>("POST", "/auth/admin/logout");
   },
 
   // Refresh token
-  refreshToken: async (): Promise<ApiResponse<{ accessToken: string }>> => {
-    return apiCall<{ accessToken: string }>("POST", "/auth/refresh-token");
+  refreshToken: async (): Promise<ApiResponse<void>> => {
+    return apiCall<void>("POST", "/auth/admin/refresh-token");
   },
 };  
 
