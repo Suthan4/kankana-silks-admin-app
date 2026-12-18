@@ -28,11 +28,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   const [permissions, setPermissions] = useState<Permission[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const clearAuthStorage = () => {
+    // Older builds stored tokens in localStorage. The current API uses
+    // HTTP-only cookies, so remove any stale legacy token values.
+    localStorage.removeItem("accessToken");
+    localStorage.removeItem("refreshToken");
+    localStorage.removeItem("user");
+  };
+
   const fetchPermissions = async (userId: string) => {
     try {
       const response = await adminUserApi.getUserPermissions(userId);
       if (response.success && response.data) {
         setPermissions(response.data);
+      } else {
+        setPermissions(null);
       }
     } catch (error) {
       console.error("Error fetching permissions:", error);
@@ -100,21 +110,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     }
   };
 
-  /**
-   * Update user profile
-   */
   const updateUser = async (updatedUser: User) => {
     if (updatedUser.role !== "ADMIN" && updatedUser.role !== "SUPER_ADMIN") throw new Error("Invalid administrator role.");
     setUser(updatedUser);
 
     if (updatedUser.role === "ADMIN") {
       await fetchPermissions(updatedUser.id);
+    } else {
+      setPermissions(null);
     }
   };
 
-  /**
-   * Refresh permissions manually
-   */
   const refreshPermissions = async () => {
     if (user?.role === "ADMIN") {
       await fetchPermissions(user.id);

@@ -2,13 +2,12 @@ import axios, {
   AxiosError,
   type AxiosInstance,
   type AxiosRequestConfig,
+  type InternalAxiosRequestConfig,
 } from "axios";
 import type { User } from "../types/user/user";
 
 // API Configuration
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:3000/api";
-  // "http://localhost:3000/api";
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
 const PUBLIC_ROUTES = [
   "/auth/login",
@@ -19,14 +18,14 @@ const PUBLIC_ROUTES = [
   "/auth/reset-password",
 ];
 
-// Create axios instance
+type RetryableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean };
+
 const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   timeout: 30000,
-  headers: {
-    "Content-Type": "application/json",
-  },
-  withCredentials: true, // Important for cookies (refreshToken)
+  headers: { "Content-Type": "application/json" },
+  // Admin access/refresh tokens are HTTP-only cookies owned by the API.
+  withCredentials: true,
 });
 
 // Admin authentication uses only the admin HttpOnly cookies.
@@ -82,13 +81,6 @@ apiClient.interceptors.response.use(
   },
 );
 
-// Helpers
-const clearAuthStorage = () => {
-  localStorage.removeItem("accessToken");
-  localStorage.removeItem("refreshToken");
-  localStorage.removeItem("user");
-};
-
 // API Response wrapper type
 export interface ApiResponse<T = any> {
   success: boolean;
@@ -108,14 +100,12 @@ export interface Pagination {
   totalPages: number;
 }
 
-// API Error type
 export interface ApiError {
   success: false;
   message: string;
   details?: any;
 }
 
-// Generic API call function with better typing
 export async function apiCall<T>(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   url: string,
@@ -124,17 +114,15 @@ export async function apiCall<T>(
 ): Promise<ApiResponse<T>> {
   try {
     const response = await apiClient.request<ApiResponse<T>>({
+      ...config,
       method,
       url,
       data,
-      ...config,
     });
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      throw (
-        error.response?.data || { success: false, message: "Network error" }
-      );
+      throw error.response?.data || { success: false, message: "Network error" };
     }
     throw { success: false, message: "Unknown error occurred" };
   }

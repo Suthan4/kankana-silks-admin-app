@@ -118,11 +118,6 @@ class S3Api {
     return response.data;
   }
 
-  private authHeaders() {
-    const token = localStorage.getItem("accessToken");
-    if (!token) throw new Error("Your admin session has expired. Sign in again before uploading.");
-    return { Authorization: `Bearer ${token}` };
-  }
 
   /**
    * Upload image bytes through the backend's multipart /multiple endpoint.
