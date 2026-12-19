@@ -75,7 +75,7 @@ apiClient.interceptors.response.use(
       );
       return apiClient(originalRequest);
     } catch (refreshError) {
-      clearAuthStorage();
+      // Admin credentials are HTTP-only cookies, so no client-side auth storage to clear.
       return Promise.reject(refreshError);
     }
   },

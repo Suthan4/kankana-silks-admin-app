@@ -28,14 +28,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   const [permissions, setPermissions] = useState<Permission[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const clearAuthStorage = () => {
-    // Older builds stored tokens in localStorage. The current API uses
-    // HTTP-only cookies, so remove any stale legacy token values.
-    localStorage.removeItem("accessToken");
-    localStorage.removeItem("refreshToken");
-    localStorage.removeItem("user");
-  };
-
   const fetchPermissions = async (userId: string) => {
     try {
       const response = await adminUserApi.getUserPermissions(userId);
@@ -65,7 +57,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
         }
         if (!active) return;
         const profile = response.data;
-        if (response.success && profile && (profile.role === "ADMIN" || profile.role === "SUPER_ADMIN")) {
+        if (
+          response.success &&
+          profile &&
+          (profile.role === "ADMIN" || profile.role === "SUPER_ADMIN")
+        ) {
           setUser(profile);
           if (profile.role === "ADMIN") await fetchPermissions(profile.id);
         } else {
@@ -83,19 +79,25 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
       }
     };
     initAuth();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Login response contains the profile only. The API sets admin HttpOnly cookies.
   const login = async (authenticatedUser: User) => {
-    if (authenticatedUser.role !== "ADMIN" && authenticatedUser.role !== "SUPER_ADMIN") {
+    if (
+      authenticatedUser.role !== "ADMIN" &&
+      authenticatedUser.role !== "SUPER_ADMIN"
+    ) {
       await authApi.logout().catch(() => undefined);
       throw new Error("Only administrator accounts can sign in here.");
     }
     clearAuthStorage();
     setUser(authenticatedUser);
     setPermissions(null);
-    if (authenticatedUser.role === "ADMIN") await fetchPermissions(authenticatedUser.id);
+    if (authenticatedUser.role === "ADMIN")
+      await fetchPermissions(authenticatedUser.id);
   };
 
   const logout = async () => {
@@ -111,7 +113,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   };
 
   const updateUser = async (updatedUser: User) => {
-    if (updatedUser.role !== "ADMIN" && updatedUser.role !== "SUPER_ADMIN") throw new Error("Invalid administrator role.");
+    if (updatedUser.role !== "ADMIN" && updatedUser.role !== "SUPER_ADMIN")
+      throw new Error("Invalid administrator role.");
     setUser(updatedUser);
 
     if (updatedUser.role === "ADMIN") {
