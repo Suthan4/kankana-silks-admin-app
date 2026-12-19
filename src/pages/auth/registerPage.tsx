@@ -8,7 +8,6 @@ import { Link, useNavigate } from "react-router";
 import { registerSchema, type RegisterFormData } from "@/lib/types/user/schema";
 import { authApi } from "@/lib/api/api.auth.service";
 
-
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
@@ -25,7 +24,6 @@ export const RegisterPage: React.FC = () => {
     mutationFn: authApi.register,
     onSuccess: (response) => {
       if (response.success && response.data) {
-        login(response.data.user);
         navigate("/");
       }
     },
