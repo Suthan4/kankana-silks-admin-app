@@ -434,7 +434,7 @@ const CategoriesPage: React.FC = () => {
   const { data: categoryTree } = useQuery({
     queryKey: ["category-tree"],
     queryFn: async () => {
-      const response = await categoryApi.getCategoryTree();
+      const response = await categoryApi.getAdminCategoryTree();
       return response.data;
     },
   });

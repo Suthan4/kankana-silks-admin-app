@@ -66,6 +66,14 @@ export const categoryApi = {
     };
   },
 
+  getAdminCategoryTree: async (): Promise<ApiResponse<Category[]>> => {
+    const response = await apiCall<Category[]>("GET", "/categories/admin/tree");
+    return {
+      ...response,
+      data: normalizeCategories(response.data),
+    };
+  },
+
   getCategoryTree: async (): Promise<ApiResponse<Category[]>> => {
     const response = await apiCall<Category[]>("GET", "/categories/tree");
 
