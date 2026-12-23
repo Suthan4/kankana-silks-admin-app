@@ -1,7 +1,7 @@
 import apiClient from "@/lib/api/api.base.service";
 
 // const API_BASE_URL = "http://localhost:3000/api/upload";
-const API_BASE_URL = `${(import.meta.env.VITE_API_URL || "http://localhost:3000/api").replace(/\/+$/, "")}/upload`;
+const API_BASE_URL = "/upload";
 
 export interface UploadResponse {
   success: boolean;
@@ -108,7 +108,7 @@ class S3Api {
    * Delete multiple files from S3 by URLs
    */
   async deleteMultipleFiles(urls: string[]): Promise<DeleteResponse> {
-    const response = await axios.delete<DeleteResponse>(
+    const response = await apiClient.delete<DeleteResponse>(
       `${API_BASE_URL}/multiple`,
       {
         data: { urls },
