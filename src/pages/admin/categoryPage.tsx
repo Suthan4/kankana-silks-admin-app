@@ -716,8 +716,6 @@ const CategoriesPage: React.FC = () => {
   const onSubmit = async (data: CreateCategoryFormData) => {
     try {
       let imageUrl = data.image ?? "";
-      const previousImageUrl = editingCategory?.image;
-
       if (imageFile) {
         const uploadedUrl = await uploadImageToS3();
         if (uploadedUrl) imageUrl = uploadedUrl;
@@ -741,14 +739,6 @@ const CategoriesPage: React.FC = () => {
           id: editingCategory.id,
           data: updateData,
         });
-
-        if (imageFile && previousImageUrl && previousImageUrl !== imageUrl) {
-          try {
-            await s3Api.deleteFileByUrl(previousImageUrl);
-          } catch (error) {
-            console.error("Failed to delete old category image:", error);
-          }
-        }
 
         return;
       }
@@ -803,13 +793,6 @@ const CategoriesPage: React.FC = () => {
     try {
       await deleteMutation.mutateAsync(category.id);
 
-      if (category.image) {
-        try {
-          await s3Api.deleteFileByUrl(category.image);
-        } catch (error) {
-          console.error("Failed to delete category image from S3:", error);
-        }
-      }
     } catch (error) {
       console.error("Delete category error:", error);
     }
