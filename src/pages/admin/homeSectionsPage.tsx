@@ -528,70 +528,40 @@ export const HomeSectionsPage: React.FC = () => {
     }
 
     try {
-      // ✅ delete all media from S3
-      if (section.media?.length) {
-        await Promise.all(
-          section.media.map(async (m) => {
-            try {
-              if (m.url) {
-                await s3Api.deleteFileByUrl(m.url);
-              }
+      // Remove the database references first. The backend then checks whether
+      // any other record still uses these objects before deleting them.
+      await deleteMutation.mutateAsync(section.id);
 
-              if (m.mobileUrl) {
-                await s3Api.deleteFileByUrl(m.mobileUrl);
-              }
-
-              // optional thumbnail support
-              if ((m as any).thumbnailUrl) {
-                await s3Api.deleteFileByUrl((m as any).thumbnailUrl);
-              }
-            } catch (err) {
-              console.error("Failed deleting section media:", err);
-            }
-          }),
-        );
+      const mediaUrls = Array.from(new Set(
+        (section.media || []).flatMap((item: any) =>
+          [item.url, item.mobileUrl, item.thumbnailUrl].filter(
+            (url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url),
+          ),
+        ),
+      ));
+      if (mediaUrls.length) {
+        try {
+          const cleanup = await s3Api.deleteMultipleFiles(mediaUrls);
+          if (cleanup.skippedReferencedKeys?.length) {
+            toast("Some media is still used elsewhere and was retained.");
+          }
+        } catch (cleanupError) {
+          console.error("Section deleted, but media cleanup failed:", cleanupError);
+          toast.error("Section deleted, but some media cleanup needs attention.");
+        }
       }
-
-      deleteMutation.mutate(section.id);
     } catch (error) {
-      console.error(error);
+      console.error("Home section delete failed:", error);
     }
   };
 
   const onSubmit = async (data: CreateHomeSectionFormData) => {
     setIsUploadingImage(true);
     const uploadToast = toast.loading("Uploading image...");
-    try {
-      // ✅ Clean up any removed media files from S3 while editing
-      if (editingSection?.media) {
-        for (const oldItem of editingSection.media) {
-          const isStillPresent = media.some(
-            (m) =>
-              (m.id && oldItem.id && m.id === oldItem.id) ||
-              (m.url && oldItem.url && m.url === oldItem.url),
-          );
-          if (!isStillPresent) {
-            if (oldItem.url) {
-              try {
-                await s3Api.deleteFileByUrl(oldItem.url);
-              } catch (err) {
-                console.error("Failed deleting removed section media:", err);
-              }
-            }
-            if (oldItem.mobileUrl) {
-              try {
-                await s3Api.deleteFileByUrl(oldItem.mobileUrl);
-              } catch (err) {
-                console.error(
-                  "Failed deleting removed section mobile media:",
-                  err,
-                );
-              }
-            }
-          }
-        }
-      }
+    const newlyUploadedUrls: string[] = [];
+    let saveSucceeded = false;
 
+    try {
       const isDualImageLayout =
         layout === "banner" || layout === "aesthetic-fullscreen";
 
@@ -600,88 +570,45 @@ export const HomeSectionsPage: React.FC = () => {
           let url = m.url ?? "";
           let mobileUrl = m.mobileUrl ?? "";
 
-          const oldMediaItem =
-            editingSection?.media?.find(
-              (om) =>
-                (m.id && om.id && om.id === m.id) ||
-                (m.url && om.url && om.url === m.url),
-            ) || editingSection?.media?.[idx];
-
-          // 1. Check if desktop media file exists, upload first and set into url
+          // Upload replacements first, but never delete the currently saved
+          // image until the database update has committed successfully.
           if (m.file) {
-            // ✅ delete old media while editing
-            if (oldMediaItem?.url) {
-              try {
-                await s3Api.deleteFileByUrl(oldMediaItem.url);
-              } catch (err) {
-                console.error("Failed deleting old section media:", err);
-              }
-            }
-
-            const res = await s3Api.uploadSingle(m.file, "home-sections");
-            url = res.url;
+            const res: any = await s3Api.uploadSingle(m.file, "home-sections");
             const uploadedUrl =
               res?.url ||
               res?.data?.url ||
               (typeof res?.data === "string" ? res.data : "") ||
               "";
-            if (uploadedUrl) {
-              url = uploadedUrl;
+            if (!uploadedUrl) {
+              throw new Error("No URL returned for uploaded home-section media.");
             }
+            url = uploadedUrl;
+            newlyUploadedUrls.push(uploadedUrl);
           }
 
-          // 2. Check if mobile media file exists, upload and set into mobileUrl
           if (isDualImageLayout) {
             if (m.mobileFile) {
-              // ✅ delete old mobile media while editing
-              if (oldMediaItem?.mobileUrl) {
-                try {
-                  await s3Api.deleteFileByUrl(oldMediaItem.mobileUrl);
-                } catch (err) {
-                  console.error(
-                    "Failed deleting old section mobile media:",
-                    err,
-                  );
-                }
-              }
-
               const res: any = await s3Api.uploadSingle(
                 m.mobileFile,
                 "home-sections",
               );
-
-              mobileUrl = res.url;
               const uploadedMobileUrl =
                 res?.url ||
                 res?.data?.url ||
                 (typeof res?.data === "string" ? res.data : "") ||
                 "";
-              if (uploadedMobileUrl) {
-                mobileUrl = uploadedMobileUrl;
+              if (!uploadedMobileUrl) {
+                throw new Error("No URL returned for uploaded mobile home-section media.");
               }
-            } else if (!m.mobileUrl && oldMediaItem?.mobileUrl) {
-              try {
-                await s3Api.deleteFileByUrl(oldMediaItem.mobileUrl);
-              } catch (err) {
-                console.error(
-                  "Failed deleting removed section mobile media:",
-                  err,
-                );
-              }
+              mobileUrl = uploadedMobileUrl;
+              newlyUploadedUrls.push(uploadedMobileUrl);
+            } else if (!m.mobileUrl) {
+              // Clear the database reference now; storage cleanup happens after save.
               mobileUrl = "";
             }
           } else {
-            // Non-dual layout: clean up obsolete mobile media if it existed
-            if (oldMediaItem?.mobileUrl) {
-              try {
-                await s3Api.deleteFileByUrl(oldMediaItem.mobileUrl);
-              } catch (err) {
-                console.error(
-                  "Failed deleting obsolete mobile media on layout switch:",
-                  err,
-                );
-              }
-            }
+            // A layout switch removes mobile media from the payload. Preserve
+            // the old object until the updated section has been persisted.
             mobileUrl = "";
           }
 
@@ -700,6 +627,7 @@ export const HomeSectionsPage: React.FC = () => {
           };
         }),
       );
+
       const payload = {
         ...data,
         title: data.title?.trim() || null,
@@ -719,25 +647,57 @@ export const HomeSectionsPage: React.FC = () => {
           order: idx,
         })),
       };
+
       if (editingSection) {
-        updateMutation.mutate(
-          { id: editingSection.id, data: payload },
-          {
-            onSuccess: () =>
-              toast.success("Section updated successfully", {
-                id: uploadToast,
-              }),
-          },
+        const previousUrls = Array.from(new Set(
+          (editingSection.media || []).flatMap((item: any) =>
+            [item.url, item.mobileUrl, item.thumbnailUrl].filter(
+              (url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url),
+            ),
+          ),
+        ));
+        const retainedUrls = new Set(
+          uploadedMedia.flatMap((item: any) =>
+            [item.url, item.mobileUrl, item.thumbnailUrl].filter(
+              (url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url),
+            ),
+          ),
         );
+
+        await updateMutation.mutateAsync({ id: editingSection.id, data: payload });
+        saveSucceeded = true;
+
+        const obsoleteUrls = previousUrls.filter((url) => !retainedUrls.has(url));
+        if (obsoleteUrls.length) {
+          try {
+            const cleanup = await s3Api.deleteMultipleFiles(obsoleteUrls);
+            if (cleanup.skippedReferencedKeys?.length) {
+              toast("Some old media is still used elsewhere and was retained.");
+            }
+          } catch (cleanupError) {
+            console.error("Home section saved, but old media cleanup failed:", cleanupError);
+            toast.error("Section saved, but some old media cleanup needs attention.");
+          }
+        }
+        toast.success("Section updated successfully", { id: uploadToast });
       } else {
-        createMutation.mutate(payload, {
-          onSuccess: () =>
-            toast.success("Section created successfully", { id: uploadToast }),
-        });
+        await createMutation.mutateAsync(payload);
+        saveSucceeded = true;
+        toast.success("Section created successfully", { id: uploadToast });
       }
     } catch (error) {
       console.error(error);
-      toast.error("Image upload failed", { id: uploadToast });
+      if (!saveSucceeded && newlyUploadedUrls.length) {
+        try {
+          await s3Api.deleteMultipleFiles(Array.from(new Set(newlyUploadedUrls)));
+        } catch (cleanupError) {
+          console.error("Failed to clean up uncommitted home-section uploads:", cleanupError);
+        }
+      }
+      toast.error(
+        saveSucceeded ? "Section saved, but media cleanup needs attention." : "Image upload or section save failed.",
+        { id: uploadToast },
+      );
     } finally {
       setIsUploadingImage(false);
       toast.dismiss(uploadToast);

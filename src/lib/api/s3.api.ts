@@ -22,6 +22,8 @@ export interface MultipleUploadResponse {
 export interface DeleteResponse {
   success: boolean;
   message: string;
+  deletedKeys?: string[];
+  skippedReferencedKeys?: string[];
 }
 
 export interface PresignedUrlResponse {

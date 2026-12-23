@@ -742,7 +742,7 @@ const CategoriesPage: React.FC = () => {
           data: updateData,
         });
 
-        if (imageFile && previousImageUrl && previousImageUrl !== imageUrl) {
+        if (previousImageUrl && previousImageUrl !== imageUrl) {
           try {
             await s3Api.deleteFileByUrl(previousImageUrl);
           } catch (error) {
