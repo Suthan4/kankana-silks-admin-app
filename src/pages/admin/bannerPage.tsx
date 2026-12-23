@@ -753,28 +753,13 @@ const BannersPage: React.FC = () => {
   });
 
   const onSubmit = async (data: CreateBannerFormData) => {
+    const newlyUploadedUrls: string[] = [];
     try {
       let mediaUrl = data.url || "";
       let mobileMediaUrl = data.mobileUrl || mobileMediaPreview || "";
 
       // 1. Check if desktop media file exists, upload first and set into url
       if (mediaFile) {
-        // Delete old media while editing
-        if (editingBanner?.url) {
-          try {
-            await s3Api.deleteFileByUrl(editingBanner.url);
-          } catch (err) {
-            console.error("Failed to delete old banner media:", err);
-          }
-        }
-        if (editingBanner?.thumbnailUrl) {
-          try {
-            await s3Api.deleteFileByUrl(editingBanner.thumbnailUrl);
-          } catch (err) {
-            console.error("Failed to delete thumbnail:", err);
-          }
-        }
-
         setIsUploadingMedia(true);
         const uploadToast = toast.loading(
           `Uploading ${mediaType === "IMAGE" ? "desktop image" : "video"}...`,
@@ -792,6 +777,7 @@ const BannersPage: React.FC = () => {
           }
 
           mediaUrl = uploadedUrl;
+          newlyUploadedUrls.push(uploadedUrl);
           toast.success(
             `${mediaType === "IMAGE" ? "Desktop image" : "Video"} uploaded successfully!`,
             { id: uploadToast },
@@ -811,15 +797,6 @@ const BannersPage: React.FC = () => {
       // 2. Check if mobile media file exists, upload and set into mobileUrl
       if (mediaType === "IMAGE") {
         if (mobileMediaFile) {
-          // Delete old mobile banner while editing
-          if (editingBanner?.mobileUrl) {
-            try {
-              await s3Api.deleteFileByUrl(editingBanner.mobileUrl);
-            } catch (err) {
-              console.error("Failed to delete old mobile banner:", err);
-            }
-          }
-
           setIsUploadingMedia(true);
           const uploadToast = toast.loading("Uploading mobile image...");
           try {
@@ -838,6 +815,7 @@ const BannersPage: React.FC = () => {
             }
 
             mobileMediaUrl = uploadedMobileUrl;
+            newlyUploadedUrls.push(uploadedMobileUrl);
             toast.success("Mobile image uploaded successfully!", {
               id: uploadToast,
             });
@@ -852,12 +830,7 @@ const BannersPage: React.FC = () => {
             setIsUploadingMedia(false);
           }
         } else if (!mobileMediaPreview && editingBanner?.mobileUrl) {
-          // Mobile image was removed
-          try {
-            await s3Api.deleteFileByUrl(editingBanner.mobileUrl);
-          } catch (err) {
-            console.error("Failed deleting cleared mobile banner:", err);
-          }
+          // Keep the old object until the banner update is persisted.
           mobileMediaUrl = "";
         }
       } else {
@@ -875,14 +848,38 @@ const BannersPage: React.FC = () => {
       };
 
       if (editingBanner) {
+        // Persist the new URLs before deleting any previously referenced objects.
         await updateMutation.mutateAsync({
           id: editingBanner.id,
           data: submitData,
         });
+
+        const retainedUrls = new Set(
+          [submitData.url, submitData.mobileUrl, submitData.thumbnailUrl]
+            .filter((url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url)),
+        );
+        const obsoleteUrls = Array.from(new Set(
+          [editingBanner.url, editingBanner.mobileUrl, editingBanner.thumbnailUrl]
+            .filter((url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url) && !retainedUrls.has(url)),
+        ));
+        if (obsoleteUrls.length) {
+          const cleanup = await s3Api.deleteMultipleFiles(obsoleteUrls);
+          if (cleanup?.skippedReferencedKeys?.length) {
+            toast("Some old banner media is still used elsewhere and was retained.");
+          }
+        }
       } else {
         await createMutation.mutateAsync(submitData);
       }
     } catch (error) {
+      // The banner was not persisted, so remove only new uploads created in this attempt.
+      if (newlyUploadedUrls.length) {
+        try {
+          await s3Api.deleteMultipleFiles(Array.from(new Set(newlyUploadedUrls)));
+        } catch (cleanupError) {
+          console.error("Failed to clean up uncommitted banner uploads:", cleanupError);
+        }
+      }
       console.error("Banner submit error:", error);
     }
   };
@@ -914,36 +911,21 @@ const BannersPage: React.FC = () => {
     }
 
     try {
-      // ✅ delete banner media
-      if (banner.url) {
-        try {
-          await s3Api.deleteFileByUrl(banner.url);
-        } catch (err) {
-          console.error("Failed deleting banner media:", err);
+      // Remove the database reference first; the backend refuses to delete an
+      // object that is still referenced by another record.
+      await deleteMutation.mutateAsync(banner.id);
+      const urls = Array.from(new Set(
+        [banner.url, banner.mobileUrl, banner.thumbnailUrl]
+          .filter((url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url)),
+      ));
+      if (urls.length) {
+        const cleanup = await s3Api.deleteMultipleFiles(urls);
+        if (cleanup?.skippedReferencedKeys?.length) {
+          toast("Some banner media is still used elsewhere and was retained.");
         }
       }
-
-      // ✅ delete mobile banner media if exists
-      if (banner.mobileUrl) {
-        try {
-          await s3Api.deleteFileByUrl(banner.mobileUrl);
-        } catch (err) {
-          console.error("Failed deleting mobile banner:", err);
-        }
-      }
-
-      // ✅ delete thumbnail too if exists
-      if (banner.thumbnailUrl) {
-        try {
-          await s3Api.deleteFileByUrl(banner.thumbnailUrl);
-        } catch (err) {
-          console.error("Failed deleting thumbnail:", err);
-        }
-      }
-
-      deleteMutation.mutate(banner.id);
     } catch (error) {
-      console.error(error);
+      console.error("Banner delete failed:", error);
     }
   };
 
