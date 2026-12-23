@@ -1,4 +1,4 @@
-import axios from "axios";
+import apiClient from "@/lib/api/api.base.service";
 
 // const API_BASE_URL = "http://localhost:3000/api/upload";
 const API_BASE_URL = `${(import.meta.env.VITE_API_URL || "http://localhost:3000/api").replace(/\/+$/, "")}/upload`;
@@ -58,7 +58,7 @@ class S3Api {
     formData.append("folder", folder);
     if (uploadType) formData.append("uploadType", uploadType);
 
-    const response = await axios.post(`${API_BASE_URL}`, formData, {
+    const response = await apiClient.post(`${API_BASE_URL}`, formData, {
       headers: { "Content-Type": "multipart/form-data" },
       onUploadProgress: (event) => {
         if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
@@ -84,7 +84,7 @@ class S3Api {
     formData.append("folder", folder);
     formData.append("uploadType", uploadType);
 
-    const response = await axios.post(`${API_BASE_URL}/multiple`, formData, {
+    const response = await apiClient.post(`${API_BASE_URL}/multiple`, formData, {
       headers: { "Content-Type": "multipart/form-data" },
       onUploadProgress: (event) => {
         if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
@@ -97,7 +97,7 @@ class S3Api {
    * Delete a single file from S3 by URL
    */
   async deleteFileByUrl(url: string): Promise<DeleteResponse> {
-    const response = await axios.delete<DeleteResponse>(`${API_BASE_URL}`, {
+    const response = await apiClient.delete<DeleteResponse>(`${API_BASE_URL}`, {
       data: { url },
     });
 
