@@ -759,22 +759,6 @@ const BannersPage: React.FC = () => {
 
       // 1. Check if desktop media file exists, upload first and set into url
       if (mediaFile) {
-        // Delete old media while editing
-        if (editingBanner?.url) {
-          try {
-            await s3Api.deleteFileByUrl(editingBanner.url);
-          } catch (err) {
-            console.error("Failed to delete old banner media:", err);
-          }
-        }
-        if (editingBanner?.thumbnailUrl) {
-          try {
-            await s3Api.deleteFileByUrl(editingBanner.thumbnailUrl);
-          } catch (err) {
-            console.error("Failed to delete thumbnail:", err);
-          }
-        }
-
         setIsUploadingMedia(true);
         const uploadToast = toast.loading(
           `Uploading ${mediaType === "IMAGE" ? "desktop image" : "video"}...`,
@@ -811,15 +795,6 @@ const BannersPage: React.FC = () => {
       // 2. Check if mobile media file exists, upload and set into mobileUrl
       if (mediaType === "IMAGE") {
         if (mobileMediaFile) {
-          // Delete old mobile banner while editing
-          if (editingBanner?.mobileUrl) {
-            try {
-              await s3Api.deleteFileByUrl(editingBanner.mobileUrl);
-            } catch (err) {
-              console.error("Failed to delete old mobile banner:", err);
-            }
-          }
-
           setIsUploadingMedia(true);
           const uploadToast = toast.loading("Uploading mobile image...");
           try {
@@ -852,12 +827,7 @@ const BannersPage: React.FC = () => {
             setIsUploadingMedia(false);
           }
         } else if (!mobileMediaPreview && editingBanner?.mobileUrl) {
-          // Mobile image was removed
-          try {
-            await s3Api.deleteFileByUrl(editingBanner.mobileUrl);
-          } catch (err) {
-            console.error("Failed deleting cleared mobile banner:", err);
-          }
+          // The backend removes the old object after the banner update commits.
           mobileMediaUrl = "";
         }
       } else {
@@ -914,36 +884,11 @@ const BannersPage: React.FC = () => {
     }
 
     try {
-      // ✅ delete banner media
-      if (banner.url) {
-        try {
-          await s3Api.deleteFileByUrl(banner.url);
-        } catch (err) {
-          console.error("Failed deleting banner media:", err);
-        }
-      }
-
-      // ✅ delete mobile banner media if exists
-      if (banner.mobileUrl) {
-        try {
-          await s3Api.deleteFileByUrl(banner.mobileUrl);
-        } catch (err) {
-          console.error("Failed deleting mobile banner:", err);
-        }
-      }
-
-      // ✅ delete thumbnail too if exists
-      if (banner.thumbnailUrl) {
-        try {
-          await s3Api.deleteFileByUrl(banner.thumbnailUrl);
-        } catch (err) {
-          console.error("Failed deleting thumbnail:", err);
-        }
-      }
-
-      deleteMutation.mutate(banner.id);
+      // Backend deletes the record first, then removes unreferenced media from S3
+      // and invalidates the corresponding CloudFront paths.
+      await deleteMutation.mutateAsync(banner.id);
     } catch (error) {
-      console.error(error);
+      console.error("Delete banner error:", error);
     }
   };
 
