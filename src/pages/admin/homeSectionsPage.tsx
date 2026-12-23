@@ -528,33 +528,10 @@ export const HomeSectionsPage: React.FC = () => {
     }
 
     try {
-      // ✅ delete all media from S3
-      if (section.media?.length) {
-        await Promise.all(
-          section.media.map(async (m) => {
-            try {
-              if (m.url) {
-                await s3Api.deleteFileByUrl(m.url);
-              }
-
-              if (m.mobileUrl) {
-                await s3Api.deleteFileByUrl(m.mobileUrl);
-              }
-
-              // optional thumbnail support
-              if ((m as any).thumbnailUrl) {
-                await s3Api.deleteFileByUrl((m as any).thumbnailUrl);
-              }
-            } catch (err) {
-              console.error("Failed deleting section media:", err);
-            }
-          }),
-        );
-      }
-
-      deleteMutation.mutate(section.id);
+      // Backend removes the section and then cleans up only unreferenced media.
+      await deleteMutation.mutateAsync(section.id);
     } catch (error) {
-      console.error(error);
+      console.error("Delete home section error:", error);
     }
   };
 
@@ -562,36 +539,6 @@ export const HomeSectionsPage: React.FC = () => {
     setIsUploadingImage(true);
     const uploadToast = toast.loading("Uploading image...");
     try {
-      // ✅ Clean up any removed media files from S3 while editing
-      if (editingSection?.media) {
-        for (const oldItem of editingSection.media) {
-          const isStillPresent = media.some(
-            (m) =>
-              (m.id && oldItem.id && m.id === oldItem.id) ||
-              (m.url && oldItem.url && m.url === oldItem.url),
-          );
-          if (!isStillPresent) {
-            if (oldItem.url) {
-              try {
-                await s3Api.deleteFileByUrl(oldItem.url);
-              } catch (err) {
-                console.error("Failed deleting removed section media:", err);
-              }
-            }
-            if (oldItem.mobileUrl) {
-              try {
-                await s3Api.deleteFileByUrl(oldItem.mobileUrl);
-              } catch (err) {
-                console.error(
-                  "Failed deleting removed section mobile media:",
-                  err,
-                );
-              }
-            }
-          }
-        }
-      }
-
       const isDualImageLayout =
         layout === "banner" || layout === "aesthetic-fullscreen";
 
@@ -600,24 +547,8 @@ export const HomeSectionsPage: React.FC = () => {
           let url = m.url ?? "";
           let mobileUrl = m.mobileUrl ?? "";
 
-          const oldMediaItem =
-            editingSection?.media?.find(
-              (om) =>
-                (m.id && om.id && om.id === m.id) ||
-                (m.url && om.url && om.url === m.url),
-            ) || editingSection?.media?.[idx];
-
           // 1. Check if desktop media file exists, upload first and set into url
           if (m.file) {
-            // ✅ delete old media while editing
-            if (oldMediaItem?.url) {
-              try {
-                await s3Api.deleteFileByUrl(oldMediaItem.url);
-              } catch (err) {
-                console.error("Failed deleting old section media:", err);
-              }
-            }
-
             const res = await s3Api.uploadSingle(m.file, "home-sections");
             url = res.url;
             const uploadedUrl =
@@ -633,18 +564,6 @@ export const HomeSectionsPage: React.FC = () => {
           // 2. Check if mobile media file exists, upload and set into mobileUrl
           if (isDualImageLayout) {
             if (m.mobileFile) {
-              // ✅ delete old mobile media while editing
-              if (oldMediaItem?.mobileUrl) {
-                try {
-                  await s3Api.deleteFileByUrl(oldMediaItem.mobileUrl);
-                } catch (err) {
-                  console.error(
-                    "Failed deleting old section mobile media:",
-                    err,
-                  );
-                }
-              }
-
               const res: any = await s3Api.uploadSingle(
                 m.mobileFile,
                 "home-sections",
@@ -659,29 +578,11 @@ export const HomeSectionsPage: React.FC = () => {
               if (uploadedMobileUrl) {
                 mobileUrl = uploadedMobileUrl;
               }
-            } else if (!m.mobileUrl && oldMediaItem?.mobileUrl) {
-              try {
-                await s3Api.deleteFileByUrl(oldMediaItem.mobileUrl);
-              } catch (err) {
-                console.error(
-                  "Failed deleting removed section mobile media:",
-                  err,
-                );
-              }
+            } else if (!m.mobileUrl) {
+              // Backend removes the previous mobile object after the DB update.
               mobileUrl = "";
             }
           } else {
-            // Non-dual layout: clean up obsolete mobile media if it existed
-            if (oldMediaItem?.mobileUrl) {
-              try {
-                await s3Api.deleteFileByUrl(oldMediaItem.mobileUrl);
-              } catch (err) {
-                console.error(
-                  "Failed deleting obsolete mobile media on layout switch:",
-                  err,
-                );
-              }
-            }
             mobileUrl = "";
           }
 
