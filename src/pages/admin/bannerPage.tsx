@@ -856,11 +856,11 @@ const BannersPage: React.FC = () => {
 
         const retainedUrls = new Set(
           [submitData.url, submitData.mobileUrl, submitData.thumbnailUrl]
-            .filter((url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url)),
+            .filter((url): url is string => typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://"))),
         );
         const obsoleteUrls = Array.from(new Set(
           [editingBanner.url, editingBanner.mobileUrl, editingBanner.thumbnailUrl]
-            .filter((url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url) && !retainedUrls.has(url)),
+            .filter((url): url is string => typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://")) && !retainedUrls.has(url)),
         ));
         if (obsoleteUrls.length) {
           const cleanup = await s3Api.deleteMultipleFiles(obsoleteUrls);
@@ -916,7 +916,7 @@ const BannersPage: React.FC = () => {
       await deleteMutation.mutateAsync(banner.id);
       const urls = Array.from(new Set(
         [banner.url, banner.mobileUrl, banner.thumbnailUrl]
-          .filter((url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url)),
+          .filter((url): url is string => typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://"))),
       ));
       if (urls.length) {
         const cleanup = await s3Api.deleteMultipleFiles(urls);

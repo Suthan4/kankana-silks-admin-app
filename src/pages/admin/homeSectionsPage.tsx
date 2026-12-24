@@ -535,7 +535,7 @@ export const HomeSectionsPage: React.FC = () => {
       const mediaUrls = Array.from(new Set(
         (section.media || []).flatMap((item: any) =>
           [item.url, item.mobileUrl, item.thumbnailUrl].filter(
-            (url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url),
+            (url): url is string => typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://")),
           ),
         ),
       ));
@@ -652,14 +652,14 @@ export const HomeSectionsPage: React.FC = () => {
         const previousUrls = Array.from(new Set(
           (editingSection.media || []).flatMap((item: any) =>
             [item.url, item.mobileUrl, item.thumbnailUrl].filter(
-              (url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url),
+              (url): url is string => typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://")),
             ),
           ),
         ));
         const retainedUrls = new Set(
           uploadedMedia.flatMap((item: any) =>
             [item.url, item.mobileUrl, item.thumbnailUrl].filter(
-              (url): url is string => typeof url === "string" && /^https?:\\/\\//i.test(url),
+              (url): url is string => typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://")),
             ),
           ),
         );
