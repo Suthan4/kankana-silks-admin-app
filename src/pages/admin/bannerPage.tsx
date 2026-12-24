@@ -840,7 +840,7 @@ const BannersPage: React.FC = () => {
       const submitData = {
         ...data,
         url: mediaUrl,
-        mobileUrl: mobileMediaUrl || null,
+        mobileUrl: mobileMediaUrl || "",
         type: mediaType,
         link: data.link || undefined,
         text: data.text || undefined,
